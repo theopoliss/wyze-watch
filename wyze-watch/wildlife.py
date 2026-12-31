@@ -154,15 +154,17 @@ def watch(folder, source):
     frames.start()
     wild = Wildlife()
     wild.look(Image.new("RGB", (WIDTH, HEIGHT)))        # warm up, so the first real frame is quick
-    looked = found = told = 0
+    looked = found = told = took = 0
     while True:
         t, frame = frames.latest
         # Look every 0.7 s while an animal is there, every 2 s while something moves, and every 20 s regardless.
-        due = t - looked >= (0.7 if t - found < 10 else 2 if frames.moved > looked else 20)
+        due = t - looked >= (0.7 if t - found < 10 + took else 2 if frames.moved > looked else 20)
         line = {"t": t}
         if due:
             img, looked = Image.fromarray(frame), t
+            began = time.time()
             line["hits"] = [h for h in wild.look(img) if not frames.ignored(h)]
+            line["took"] = took = round(time.time() - began, 1)
             if line["hits"]:
                 found, line["snap"] = t, f"{folder}/{int(t * 1000)}.jpg"
                 img.resize((1280, 720)).save(line["snap"], quality=80)

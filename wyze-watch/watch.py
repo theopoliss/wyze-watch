@@ -125,7 +125,9 @@ class Sightings:
     def rank(h):
         return not h.get("doubt"), h["score"]
 
-    def feed(self, t, hits, snap=None):
+    def feed(self, t, hits, snap=None, took=0):
+        """took is how many seconds the look needed. Slow Macs get longer between looks, or they'd never agree in time."""
+        within, gap = max(self.WITHIN, 2 * took + 1), max(self.GAP, 2 * took + 3)
         best = {}
         for h in hits:
             if h["kind"] not in best or self.rank(h) > self.rank(best[h["kind"]]):
@@ -140,11 +142,11 @@ class Sightings:
             if ev is None:
                 first = self.recent.get(k, -99)
                 self.recent[k] = t
-                if t - first > self.WITHIN and not (k == "bear" and h["score"] >= self.SURE):
+                if t - first > within and not (k == "bear" and h["score"] >= self.SURE):
                     continue
                 ev = self.open.pop("animal", None) if k in named else None      # now we know what it was
                 if ev is None:
-                    start = first if t - first <= self.WITHIN else t
+                    start = first if t - first <= within else t
                     ev = {"id": self.store.run("INSERT INTO events(kind,start,end,score,box) VALUES(?,?,?,0,'[]')", k, start, t)}
                 ev["rank"], self.open[k] = (False, -1), ev
             ev["end"] = t
@@ -160,7 +162,7 @@ class Sightings:
                     self.alerts.tell(t, h, level, photo)
         for k, ev in list(self.open.items()):
             self.store.run("UPDATE events SET end=? WHERE id=?", ev["end"], ev["id"])
-            if t - ev["end"] > self.GAP:
+            if t - ev["end"] > gap:
                 del self.open[k]
         if snap:
             Path(snap).unlink(missing_ok=True)
@@ -174,6 +176,7 @@ class Camera:
         self.recorder = self.detector = self.stream = None
         self.low_disk, self.started = False, time.time()
         self.hits, self.hits_at, self.alive = [], 0, 0     # what the last look found, and when frames last arrived
+        self.took = 0                                      # seconds the last look needed
 
     def input(self):
         if self.source.startswith("rtsp://"):
@@ -185,12 +188,14 @@ class Camera:
 
     def stream_forever(self):
         """Run go2rtc unless it's already running. Version 1.11.0 can crash when the camera drops off the wifi."""
+        apps = [GO2RTC / "go2rtc_darwin_arm64", GO2RTC / "go2rtc_darwin_amd64"]      # for Apple silicon and Intel Macs
+        app = next((a for a in apps if a.exists()), apps[0])
         while self.source == STREAM and not stop.is_set():
             try:
                 urlopen("http://127.0.0.1:1984/api", timeout=5).close()
             except OSError as e:
                 if isinstance(getattr(e, "reason", None), ConnectionRefusedError):
-                    self.stream = subprocess.Popen([GO2RTC / "go2rtc_darwin_arm64", "-config", GO2RTC / "go2rtc.yaml"],
+                    self.stream = subprocess.Popen([app, "-config", GO2RTC / "go2rtc.yaml"],
                                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     self.stream.wait()
             stop.wait(2)
@@ -239,8 +244,8 @@ class Camera:
                 d = json.loads(line)
                 self.alive = d["t"]
                 if "hits" in d:
-                    self.hits, self.hits_at = d["hits"], time.time()
-                    sightings.feed(d["t"], d["hits"], d.get("snap"))
+                    self.hits, self.hits_at, self.took = d["hits"], time.time(), d["took"]
+                    sightings.feed(d["t"], d["hits"], d.get("snap"), self.took)
             self.detector.wait()
             stop.wait(3)
 
@@ -268,7 +273,7 @@ class Camera:
         elif not writing and now - self.started > 20:
             since = time.strftime(" since %-I:%M %p", time.localtime(newest)) if now - newest < 43200 else ""
             problem = f"No video from the camera{since}. Recording resumes by itself when it's back."
-        return {"recording": self.recording() and writing, "detecting": now - self.alive < 5,
+        return {"recording": self.recording() and writing, "detecting": now - self.alive < 5 + 2 * self.took,
                 "problem": problem, "used": self.store.used(), "cap": self.store.cap,
                 "texts": bool(self.alerts and self.alerts.to), "texts_problem": self.alerts.problem if self.alerts else ""}
 

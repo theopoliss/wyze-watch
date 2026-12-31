@@ -6,10 +6,10 @@ Everything runs on your Mac. Video isn't uploaded anywhere, except for the photo
 
 ## What you need
 
-- A Mac with Apple silicon (M1 or newer). It won't run on Windows, Linux or Intel Macs.
+- A Mac. Apple silicon (M1 or newer) is best. Intel Macs are supported but haven't been tested on a real one. They take longer to check each frame, so they can miss an animal that passes quickly. It won't run on Windows or Linux.
 - A Wyze camera on the same network as the Mac. This was built with a Wyze Cam v2. [See which others work](https://github.com/AlexxIT/go2rtc/blob/v1.11.0/internal/wyze/README.md#camera-compatibility).
 - The login for the Wyze account the camera is on.
-- [Homebrew](https://brew.sh).
+- [Homebrew](https://brew.sh), on Apple silicon only.
 - About 11 GB of free space: 2 GB to install, and up to 8 GB of recordings. It also always leaves 5 GB of the disk free.
 
 ## 1. Install
@@ -21,17 +21,30 @@ git clone https://github.com/theopoliss/wyze-watch.git
 cd wyze-watch
 ```
 
-Install the tools it uses:
+Install the tools it uses. To see which kind of Mac you have, choose **About This Mac** from the Apple menu: Apple silicon says **Chip**, and Intel says **Processor**.
+
+**Apple silicon:**
 
 ```bash
 brew install ffmpeg uv python@3.13
 ```
 
+**Intel** (Homebrew no longer has ready-made downloads for these Macs, so this uses [pixi](https://pixi.sh)):
+
+```bash
+curl -fsSL https://pixi.sh/install.sh | sh
+export PATH="$HOME/.pixi/bin:$PATH"
+pixi global install ffmpeg uv python=3.13
+```
+
+The rest is the same on both.
+
 Install [go2rtc](https://github.com/AlexxIT/go2rtc), which connects to the camera:
 
 ```bash
 mkdir -m 700 ~/go2rtc
-curl -fL https://github.com/AlexxIT/go2rtc/releases/download/v1.11.0/go2rtc_darwin_arm64.tar.gz | tar -xz -C ~/go2rtc
+CHIP=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo amd64)
+curl -fL https://github.com/AlexxIT/go2rtc/releases/download/v1.11.0/go2rtc_darwin_$CHIP.tar.gz | tar -xz -C ~/go2rtc
 ```
 
 Install [SpeciesNet](https://github.com/google/cameratrapai), Google's wildlife model, which finds and names the animals. This downloads about 500 MB of model files, plus the packages that run them:
@@ -68,7 +81,7 @@ chmod 600 ~/go2rtc/go2rtc.yaml
 Start it:
 
 ```bash
-~/go2rtc/go2rtc_darwin_arm64 -config ~/go2rtc/go2rtc.yaml
+~/go2rtc/go2rtc_darwin_* -config ~/go2rtc/go2rtc.yaml
 ```
 
 Then:
