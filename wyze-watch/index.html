@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wyze Watch</title>
+<style>
+  /* Colors are taken from the room the camera looks at: pale wall, wood trim, yellow beam. */
+  :root {
+    --wall: #e6ede8; --shade: #d3ddd6; --ink: #1d2b31; --slate: #4f6066; --wood: #96451f; --beam: #f0d63c;
+    --bear: #b3231b; --person: #1b6ca8; --cat: #0f6e66; --dog: #6b4aa3; --animal: #705508;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--wall); color: var(--ink); font: 500 15px/1.45 "Avenir Next", system-ui, sans-serif; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+  button:hover { background: var(--shade); }
+  button[aria-pressed="true"] { background: var(--ink); color: var(--wall); }
+  :focus-visible { outline: 3px solid var(--person); outline-offset: 2px; }
+
+  .page { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 20px 28px; max-width: 1500px; margin: 0 auto; padding: 18px 24px 40px; }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; }
+  h1 { font-size: 20px; font-weight: 700; margin: 0; }
+  #status { color: var(--slate); margin: 0; }
+  #full { color: inherit; font-weight: 600; margin-left: auto; }
+  #full[hidden] { display: none; }
+  #status.bad { color: var(--wood); font-weight: 600; }
+
+  .stage { position: relative; aspect-ratio: 16 / 9; background: var(--ink); border-radius: 8px; overflow: hidden; }
+  .stage iframe, .stage video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .stage iframe { pointer-events: none; }
+  .away .stage iframe { pointer-events: auto; }     /* some phones need a tap to start video */
+  .stage video { visibility: hidden; }
+  .stage video.on { visibility: visible; }
+  #msg { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: #fff; background: rgb(29 43 49 / .82); font-size: 17px; }
+  #msg[hidden] { display: none; }
+  .box { position: absolute; border: 3px solid var(--c); border-radius: 4px; }
+  .box span { position: absolute; left: -3px; bottom: 100%; padding: 1px 7px; background: var(--c); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .box.low span { bottom: auto; top: 0; }
+
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; margin: 10px 0 14px; }
+  .bar > div { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+  .bar .time { align-items: baseline; gap: 12px; }
+  .bar button, .range button { padding-inline: 8px; }
+  #clock { font: 700 34px/1 "DIN Alternate", "Avenir Next", sans-serif; font-variant-numeric: tabular-nums; }
+  #where { color: var(--slate); }
+  .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--slate); margin-right: 7px; }
+  [aria-pressed="true"] .live-dot { background: var(--beam); }
+
+  .reel { position: relative; padding-top: 24px; touch-action: none; cursor: pointer; user-select: none; }
+  #marks { position: absolute; inset: 0 0 auto; height: 20px; overflow: hidden; }
+  #marks i { position: absolute; bottom: 0; height: 14px; min-width: 6px; background: var(--c); border-radius: 3px 3px 0 0; }
+  #marks i.bear { height: 20px; }
+  #strip { position: relative; height: 72px; overflow: hidden; background: repeating-linear-gradient(135deg, var(--shade) 0 6px, transparent 6px 12px); }
+  #strip img { position: absolute; top: 0; height: 100%; object-fit: cover; }
+  #ticks { position: relative; height: 24px; color: var(--slate); font-size: 13px; overflow: hidden; }
+  #ticks span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+  #head { position: absolute; top: 14px; bottom: 20px; width: 4px; margin-left: -2px; background: var(--beam); box-shadow: 0 0 0 1.5px var(--ink); border-radius: 2px; pointer-events: none; }
+  #flag { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 1px 8px; background: var(--ink); color: #fff; border-radius: 4px; font-size: 13px; white-space: nowrap; }
+
+  .range { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+  .range .gap { flex: 1; }
+  .range input { background: none; border: 1px solid var(--slate); border-radius: 6px; padding: 4px 8px; }
+
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; }
+  .kinds label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .kinds input { width: 16px; height: 16px; margin: 0; accent-color: var(--c); }
+  #list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 74vh; overflow-y: auto; }
+  #list button { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 6px; }
+  #list button[aria-current="true"] { background: var(--shade); }
+  .shot { position: relative; aspect-ratio: 16 / 9; background: var(--shade); overflow: hidden; border-radius: 3px; }
+  .shot img { width: 100%; height: 100%; display: block; }
+  .shot .box { border-width: 2px; }
+  #list b { display: block; color: var(--c); }
+  #empty { color: var(--slate); margin: 0; max-width: 46ch; }
+
+  .bear { --c: var(--bear); } .person { --c: var(--person); } .cat { --c: var(--cat); } .dog { --c: var(--dog); } .animal { --c: var(--animal); }
+  @media (pointer: coarse) { button, select, .range input, #full, .kinds label { min-height: 44px; } #full { line-height: 44px; } }
+  @media (max-width: 900px) {
+    .page { grid-template-columns: minmax(0, 1fr); padding: 14px 14px 32px; }
+    #list { max-height: none; }
+  }
+  @media (max-width: 480px) {
+    header h1 { margin-right: auto; align-self: center; }
+    #status { order: 1; width: 100%; }
+    .bar > div { flex-wrap: wrap; }
+    .bar button { padding-inline: 5px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header><h1>Wyze Watch</h1><p id="status" role="status">Connecting</p><a id="full" href="/" hidden>Live view</a></header>
+
+  <main>
+    <div class="stage" id="stage">
+      <video muted playsinline></video><video muted playsinline></video>
+      <div id="boxes"></div>
+      <p id="msg" hidden style="margin:0"></p>
+    </div>
+    <div class="bar">
+      <div class="time"><span id="clock"></span><span id="where"></span></div>
+      <div>
+      <button id="back">Back 10 s</button>
+      <button id="play">Pause</button>
+      <button id="fwd">Ahead 10 s</button>
+      <label>Speed <select id="rate"><option>1</option><option>2</option><option>4</option><option>8</option></select></label>
+      <button id="live" aria-pressed="true"><span class="live-dot"></span>Live</button>
+      </div>
+    </div>
+    <div class="reel" id="reel" role="slider" tabindex="0" aria-label="Recording timeline">
+      <div id="marks"></div><div id="strip"></div><div id="ticks"></div>
+      <div id="head"><span id="flag" hidden></span></div>
+    </div>
+    <div class="range">
+      <button id="earlier">Earlier</button><button id="later">Later</button>
+      <label>Day <input type="date" id="date"></label>
+      <span class="gap"></span>
+      <span role="group" aria-label="Timeline length">
+        <button data-span="900">15 min</button><button data-span="3600">1 hour</button><button data-span="21600">6 hours</button><button data-span="86400">24 hours</button>
+      </span>
+    </div>
+  </main>
+
+  <aside>
+    <h2 id="count">Sightings</h2>
+    <div class="kinds">
+      <label class="bear"><input type="checkbox" value="bear" checked>Bears</label>
+      <label class="person"><input type="checkbox" value="person" checked>People</label>
+      <label class="cat"><input type="checkbox" value="cat" checked>Cats</label>
+      <label class="dog"><input type="checkbox" value="dog" checked>Dogs</label>
+      <label class="animal"><input type="checkbox" value="animal" checked>Other animals</label>
+    </div>
+    <ul id="list"></ul>
+    <p id="empty" hidden></p>
+  </aside>
+</div>
+
+<script>
+// On other devices this page comes from camera.local/playback, which has its own live view and a password.
+const AWAY = location.pathname === '/playback';
+const LIVE_URL = AWAY ? '/' : 'http://127.0.0.1:1984/stream.html?src=wyze_cam';
+const NAMES = { bear: 'Bear', person: 'Person', cat: 'Cat', dog: 'Dog', animal: 'Animal' };
+const $ = id => document.getElementById(id);
+const nowS = () => Date.now() / 1000;
+// end: right edge of the timeline, or null to follow the present
+const S = { live: true, t: nowS(), end: null, span: 3600, segs: [], events: [], rate: 1, wait: null, status: {}, drag: false };
+const vids = [...document.querySelectorAll('video')];
+let cur = 0, seekNo = 0, frame = null;
+
+const view = () => { const b = S.end ?? nowS(); return [b - S.span, b]; };
+const clock = (t, sec) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...(sec && { second: '2-digit' }) });
+function dayName(t) {
+  const d = new Date(t * 1000), n = new Date();
+  if (d.toDateString() === n.toDateString()) return 'Today';
+  n.setDate(n.getDate() - 1);
+  if (d.toDateString() === n.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+}
+const segAt = t => S.segs.find(s => t >= s[0] - .5 && t < s[0] + s[1]);
+const segAfter = t => S.segs.find(s => s[0] > t);
+const say = text => { $('msg').textContent = text || ''; $('msg').hidden = !text; };
+const shown = () => S.events.filter(e => document.querySelector(`.kinds input[value=${e.kind}]`).checked);
+
+function boxEl(kind, [x, y, w, h], label) {
+  const el = document.createElement('div');
+  el.className = `box ${kind}${y < .06 ? ' low' : ''}`;
+  el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
+  if (label) el.append(Object.assign(document.createElement('span'), { textContent: label }));
+  return el;
+}
+
+/* Data */
+async function get(url) {
+  const r = await fetch(url);
+  if (AWAY && r.status === 401) location.href = '/';      // signed out
+  if (!r.ok) throw Error(r.status);
+  return r.json();
+}
+async function refresh() {
+  const [a, b] = view();
+  const from = Math.min(a, S.t) - 70, to = Math.max(b, S.t + 900);
+  const r = await get(`/api/range?from=${from.toFixed(3)}&to=${to.toFixed(3)}`);
+  S.segs = r.segments; S.events = r.events;
+  if (S.wait !== null && segAt(S.wait)) { const t = S.wait; S.wait = null; startAt(t); }
+  draw();
+}
+async function poll() {
+  try {
+    S.status = await get('/api/status');
+    const gb = n => (n / 1e9).toFixed(1), s = S.status;
+    const trouble = [s.problem, s.texts_problem].filter(Boolean).join(' ');
+    $('status').className = trouble ? 'bad' : '';
+    $('status').textContent = trouble || (s.recording
+      ? `Recording, ${gb(s.used)} of ${gb(s.cap)} GB used${s.detecting ? '' : '. Detection is starting'}. Animal texts are ${s.texts ? 'on' : 'off'}` : 'Starting the recorder');
+    await refresh();
+  } catch {
+    $('status').className = 'bad';
+    $('status').textContent = AWAY ? 'Can\u2019t reach Wyze Watch. Check that the Mac is awake and on the same wifi.'
+      : 'Wyze Watch has stopped. Start it again to keep recording.';
+  }
+}
+
+/* Playback */
+function goLive() {
+  seekNo++; S.live = true; S.end = null; S.wait = null; say('');
+  vids.forEach(v => { v.pause(); v.classList.remove('on'); });
+  if (!frame) {
+    frame = Object.assign(document.createElement('iframe'), { src: LIVE_URL, title: 'Live camera', allow: 'autoplay' });
+    $('stage').prepend(frame);
+  }
+  draw();
+}
+async function seek(t) {
+  const n = ++seekNo;
+  if (S.end === null) S.end = nowS();
+  S.live = false; S.wait = null; S.t = Math.min(t, nowS());
+  frame?.remove(); frame = null; $('boxes').replaceChildren();
+  await refresh();
+  if (n === seekNo) startAt(S.t);
+}
+function startAt(t) {
+  const seg = segAt(t) || segAfter(t);
+  if (!seg) {
+    vids.forEach(v => { v.pause(); v.classList.remove('on'); });
+    if (nowS() - t < 130 && S.status.recording) {
+      S.wait = t;
+      say('This minute is still being recorded. It plays by itself when it\u2019s ready.');
+    } else say('Nothing was recorded at this time.');
+    return draw();
+  }
+  say('');
+  S.t = Math.max(t, seg[0]);
+  show(cur, seg, S.t - seg[0]);
+}
+function load(v, seg, offset, play) {
+  const go = () => { v.playbackRate = S.rate; v.currentTime = Math.max(0, offset); if (play) v.play().catch(() => {}); };
+  v.defaultPlaybackRate = S.rate;
+  if (v.dataset.start === String(seg[0]) && v.readyState >= 1) { v.onloadedmetadata = null; return go(); }
+  v.dataset.start = seg[0]; v.onloadedmetadata = go; v.src = `/video/${seg[0]}.mp4`;
+}
+function show(i, seg, offset) {
+  cur = i;
+  vids[1 - i].pause(); vids[1 - i].classList.remove('on');
+  vids[i].classList.add('on');
+  load(vids[i], seg, offset, true);
+  const next = segAfter(seg[0]);
+  if (next) load(vids[1 - i], next, 0, false);      // ready to swap in without a pause
+}
+vids.forEach((v, i) => {
+  v.onended = () => {
+    if (S.live || i !== cur) return;
+    const next = segAfter(+v.dataset.start);
+    if (next) { S.t = next[0]; show(1 - i, next, 0); } else goLive();
+  };
+  v.ontimeupdate = () => { if (!S.live && i === cur && !S.drag && !v.seeking) S.t = +v.dataset.start + v.currentTime; };
+});
+
+/* Drawing */
+const slots = new Map();
+function draw() {
+  const [a, b] = view(), pct = t => (t - a) / S.span * 100;
+  const n = Math.max(4, Math.round($('strip').clientWidth / 112)), step = S.span / n, keep = new Set();
+  for (let t = Math.floor(a / step) * step; t < b; t += step) {
+    const seg = S.segs.find(s => s[0] + s[1] > t && s[0] < t + step);
+    if (!seg) continue;
+    keep.add(t);
+    let img = slots.get(t);
+    if (!img) { img = Object.assign(new Image(), { alt: '', draggable: false }); slots.set(t, img); $('strip').append(img); }
+    // Trim the frame to the part of the slot that was really recorded.
+    const last = S.segs.findLast(s => s[0] < t + step), from = Math.max(t, seg[0]), to = Math.min(t + step, last[0] + last[1]);
+    img.style.left = pct(from) + '%'; img.style.width = `calc(${(to - from) / S.span * 100}% - ${to - from > step * .5 ? 2 : 0}px)`;
+    if (img.dataset.s !== String(seg[0])) { img.dataset.s = seg[0]; img.src = `/strip/${seg[0]}.jpg`; }
+  }
+  for (const [t, img] of slots) if (!keep.has(t)) { img.remove(); slots.delete(t); }
+
+  const evs = shown().filter(e => e.end > a && e.start < b);
+  $('marks').replaceChildren(...evs.map(e => {
+    const i = document.createElement('i');
+    i.className = e.kind; i.style.left = pct(e.start) + '%'; i.style.width = pct(e.end) - pct(e.start) + '%';
+    return i;
+  }));
+
+  const every = { 900: 180, 3600: 600, 21600: 3600, 86400: 10800 }[S.span], off = new Date(a * 1000).getTimezoneOffset() * 60, ticks = [];
+  for (let t = Math.ceil((a - off) / every) * every + off; t < b; t += every) {
+    const p = pct(t);
+    if (p < 3 || p > 97) continue;
+    const s = document.createElement('span'); s.textContent = clock(t); s.style.left = p + '%'; ticks.push(s);
+  }
+  $('ticks').replaceChildren(...ticks);
+
+  document.querySelectorAll('[data-span]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.span === S.span));
+  $('live').setAttribute('aria-pressed', S.live);
+  $('later').disabled = S.end === null || S.end >= nowS();
+  drawList(evs);
+  tick();
+}
+let listKey = '';
+function drawList(evs) {
+  const [a, b] = view(), k = JSON.stringify([evs.map(e => [e.id, e.name, Math.round(e.end), e.box]), S.span]);
+  $('count').textContent = evs.length === 1 ? '1 sighting' : evs.length ? `${evs.length} sightings` : 'Sightings';
+  $('empty').hidden = evs.length > 0;
+  $('empty').textContent = `No bears, people or other animals seen between ${clock(a)} and ${clock(b)}. New ones show up here within a few seconds.`;
+  if (k === listKey) return;
+  listKey = k;
+  $('list').replaceChildren(...evs.toReversed().map(e => {
+    const li = document.createElement('li'), btn = document.createElement('button'), shot = document.createElement('div'), txt = document.createElement('div');
+    btn.className = e.kind; btn.dataset.id = e.id; shot.className = 'shot';
+    shot.append(Object.assign(new Image(), { src: `/sightings/${e.id}.jpg?${e.box}`, alt: '' }));
+    if (e.box.length) shot.append(boxEl(e.kind, e.box));
+    const len = Math.max(1, Math.round(e.end - e.start));
+    txt.append(Object.assign(document.createElement('b'), { textContent: e.name || NAMES[e.kind] }), `${clock(e.start, true)}`, document.createElement('br'),
+      len < 60 ? `for ${len} s` : `for ${Math.round(len / 60)} min`);
+    btn.append(shot, txt); btn.onclick = () => seek(e.start - 3); li.append(btn);
+    return li;
+  }));
+}
+function tick() {
+  if (S.live && !S.drag) S.t = nowS();
+  const [a, b] = view(), p = (S.t - a) / (b - a) * 100, v = vids[cur];
+  $('head').style.left = Math.min(100, Math.max(0, p)) + '%';
+  $('head').style.opacity = p < -.1 || p > 100.1 ? 0 : 1;
+  $('clock').textContent = clock(S.t, true);
+  $('where').textContent = S.live ? '' : dayName(S.t);
+  $('flag').hidden = !S.drag; $('flag').textContent = clock(S.t, true);
+  $('play').textContent = !S.live && v.paused ? 'Play' : 'Pause';
+  $('play').disabled = S.live;
+  $('reel').setAttribute('aria-valuemin', Math.round(a)); $('reel').setAttribute('aria-valuemax', Math.round(b));
+  $('reel').setAttribute('aria-valuenow', Math.round(S.t)); $('reel').setAttribute('aria-valuetext', `${dayName(S.t)}, ${clock(S.t, true)}`);
+  for (const btn of $('list').querySelectorAll('button')) {
+    const e = S.events.find(x => x.id === +btn.dataset.id);
+    btn.setAttribute('aria-current', !S.live && !!e && S.t >= e.start - 3.5 && S.t <= e.end + 1);
+  }
+}
+
+/* Controls */
+const nudge = d => { const t = S.t + d; t >= nowS() - 2 ? goLive() : seek(t); };
+const toggle = () => { if (S.live) return; const v = vids[cur]; v.paused ? v.play() : v.pause(); tick(); };
+const at = e => { const r = $('reel').getBoundingClientRect(), [a] = view(); return a + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * S.span; };
+$('reel').onpointerdown = e => { $('reel').setPointerCapture(e.pointerId); if (S.end === null) S.end = nowS(); S.drag = true; S.t = at(e); tick(); };
+$('reel').onpointermove = e => { if (S.drag) { S.t = at(e); tick(); } };
+$('reel').onpointerup = e => { if (S.drag) { S.drag = false; seek(at(e)); } };
+$('reel').onpointercancel = () => { S.drag = false; if (S.live) S.end = null; };
+$('back').onclick = () => nudge(-10);
+$('fwd').onclick = () => nudge(10);
+$('play').onclick = toggle;
+$('live').onclick = goLive;
+$('rate').onchange = e => { S.rate = +e.target.value; vids.forEach(v => { v.defaultPlaybackRate = v.playbackRate = S.rate; }); };
+const pan = d => { const e = view()[1] + d * S.span; S.end = e >= nowS() ? (S.live ? null : nowS()) : e; refresh(); };
+$('earlier').onclick = () => pan(-1);
+$('later').onclick = () => pan(1);
+$('date').onchange = e => { if (!e.target.value) return; S.span = 86400; S.end = new Date(e.target.value + 'T00:00').getTime() / 1000 + 86400; refresh(); };
+document.querySelectorAll('[data-span]').forEach(x => x.onclick = () => {
+  S.span = +x.dataset.span;
+  if (!S.live) S.end = Math.min(nowS(), S.t + S.span / 2);
+  refresh();
+});
+document.querySelectorAll('.kinds input').forEach(x => x.onchange = draw);
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input, select')) return;
+  if (e.key === 'ArrowLeft') nudge(e.shiftKey ? -60 : -10);
+  else if (e.key === 'ArrowRight') nudge(e.shiftKey ? 60 : 10);
+  else if (e.key === ' ' && !e.target.matches('button')) toggle();
+  else return;
+  e.preventDefault();
+});
+addEventListener('resize', draw);
+
+$('full').hidden = !AWAY;
+document.body.classList.toggle('away', AWAY);
+goLive();
+poll().then(() => {     // when recording has only just begun, start zoomed in
+  if (S.segs.length && S.segs[0][0] > nowS() - 1200) { S.span = 900; refresh(); }
+});
+setInterval(poll, 4000);
+setInterval(tick, 200);
+setInterval(async () => {
+  if (!S.live || document.hidden) return;
+  try {
+    const hits = await get('/api/now');
+    if (S.live) $('boxes').replaceChildren(...hits.map(h => boxEl(h.kind, h.box, h.name)));
+  } catch { $('boxes').replaceChildren(); }
+}, 400);
+</script>
+</body>
+</html>

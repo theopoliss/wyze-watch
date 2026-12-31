@@ -1,0 +1,8 @@
+# Private: the viewer's password and sign-in key, the Wyze login, and the phone number for texts
+password.txt
+.session-secret
+go2rtc.yaml
+alerts.json
+
+__pycache__/
+.DS_Store

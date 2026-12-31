@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Camera">
+<title>Home camera</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto;
+    background: #000; color: #e9f0ea;
+    font: 500 16px/1.3 ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  }
+  main { position: relative; min-height: 0; display: grid; place-items: center; }
+  main > :first-child { width: 100%; height: 100%; min-height: 0; display: block; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #note {
+    position: absolute; inset: auto 24px 24px; margin: auto; width: fit-content; max-width: 34ch;
+    padding: 12px 18px; border-radius: 14px; background: #1d3b3a; text-align: center; text-wrap: balance;
+    pointer-events: none;
+  }
+  #note[hidden] { display: none; }
+  footer {
+    display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px;
+    padding: 8px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  #state { margin-right: auto; display: flex; align-items: center; gap: 9px; }
+  #state::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #7c8a86; }
+  #state.live::before { background: #f0b95a; }
+  form { margin: 0; }
+  button, footer a {
+    font: inherit; color: inherit; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px;
+    background: #23302f; cursor: pointer; white-space: nowrap;
+  }
+  footer a { display: grid; place-content: center; text-decoration: none; }
+  .inside footer { display: none; }
+  button:active { transform: scale(.97); }
+  button[hidden] { display: none; }
+  form button { background: none; color: #a9b8b3; padding: 0 8px; }
+  @media (max-width: 400px) { footer { gap: 4px; font-size: 15px; } button, footer a { padding: 0 10px; } }
+  :focus-visible { outline: 3px solid #f0b95a; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main id="stage"><p id="note" role="status">Connecting to the camera…</p></main>
+<footer>
+  <span id="state">Not live</span>
+  <a href="/playback">Playback</a>
+  <button id="sound" type="button">Unmute</button>
+  <button id="full" type="button">Full screen</button>
+  <form method="post" action="/logout"><button>Sign out</button></form>
+</footer>
+<script type="module" src="/live.js"></script>
+</body>
+</html>
